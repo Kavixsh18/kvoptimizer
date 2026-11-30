@@ -1,0 +1,1243 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kvoptimizer — Server Optimizer Plugin Guide (Paper 26.3 / Java 25)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Minimal light scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #fafafa;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #d4d4d8;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #a1a1aa;
+    }
+
+    /* Clean minimalist GUI slot */
+    .gui-slot {
+      background-color: #ffffff;
+      border: 1px solid #e4e4e7;
+      transition: border-color 0.12s ease, background-color 0.12s ease;
+      user-select: none;
+    }
+    .gui-slot:hover {
+      background-color: #f4f4f5;
+      border-color: #a1a1aa;
+    }
+    .gui-slot-selected {
+      background-color: #f0fdf4;
+      border: 1.5px solid #16a34a;
+    }
+
+    /* Clean Minimal Range Slider (No gradients, solid flat colors) */
+    input[type=range] {
+      -webkit-appearance: none;
+      background: transparent;
+    }
+    input[type=range]::-webkit-slider-runnable-track {
+      width: 100%;
+      height: 6px;
+      cursor: pointer;
+      background-color: #e4e4e7;
+      border-radius: 9999px;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      height: 18px;
+      width: 18px;
+      border-radius: 9999px;
+      background-color: #ffffff;
+      border: 2.5px solid currentColor;
+      cursor: pointer;
+      margin-top: -6px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+      transition: transform 0.12s ease;
+    }
+    input[type=range]::-webkit-slider-thumb:hover {
+      transform: scale(1.1);
+    }
+
+    #toast-container {
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body class="bg-white text-[#18181b] font-sans antialiased selection:bg-emerald-100 selection:text-emerald-900">
+
+  <!-- Toast Feedback Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2"></div>
+
+  <!-- Mobile Top Bar -->
+  <header class="lg:hidden sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-[#e4e4e7] px-4 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-2.5">
+      <span class="w-7 h-7 rounded-md bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 font-mono font-semibold text-xs">
+        KV
+      </span>
+      <span class="font-semibold text-[#18181b] text-sm tracking-tight">Kvoptimizer</span>
+      <span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[#f4f4f5] text-[#52525b] border border-[#e4e4e7]">Paper 26.3</span>
+    </div>
+    <button id="mobile-menu-btn" aria-label="Toggle Navigation" class="p-2 rounded-lg bg-[#fafafa] hover:bg-[#f4f4f5] text-[#18181b] border border-[#e4e4e7] transition">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+      </svg>
+    </button>
+  </header>
+
+  <!-- Mobile Drawer Backdrop -->
+  <div id="mobile-drawer-backdrop" class="fixed inset-0 bg-zinc-900/20 z-40 hidden lg:hidden"></div>
+
+  <div class="max-w-[1280px] mx-auto flex min-h-screen">
+
+    <!-- Sticky Minimalist Left Sidebar -->
+    <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-50 lg:z-30 h-screen w-64 shrink-0 bg-[#fafafa] border-r border-[#e4e4e7] flex flex-col transition-transform duration-200 -translate-x-full lg:translate-x-0">
+      <!-- Brand Header -->
+      <div class="px-5 py-5 border-b border-[#e4e4e7] flex items-center justify-between">
+        <a href="#overview" class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 font-mono font-bold text-xs">
+            KV
+          </div>
+          <div>
+            <div class="font-semibold text-[#18181b] text-sm leading-tight">Kvoptimizer</div>
+            <div class="text-[11px] font-mono text-[#71717a]">Paper 26.3 • Java 25</div>
+          </div>
+        </a>
+        <button id="close-drawer-btn" class="lg:hidden p-1.5 rounded-md text-[#71717a] hover:text-[#18181b] hover:bg-[#f4f4f5]">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Quick Filter Search -->
+      <div class="p-3.5 border-b border-[#e4e4e7]">
+        <div class="relative">
+          <svg class="w-3.5 h-3.5 text-[#71717a] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+          <input id="global-search" type="text" placeholder="Search guide..." class="w-full bg-white border border-[#e4e4e7] focus:border-[#16a34a] rounded-lg pl-8 pr-7 py-1.5 text-xs text-[#18181b] placeholder-[#a1a1aa] focus:outline-none transition" />
+          <button id="clear-search-btn" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-[#71717a] hover:text-[#18181b] text-xs font-mono">✕</button>
+        </div>
+        <div id="search-results-dropdown" class="hidden mt-1.5 max-h-52 overflow-y-auto rounded-lg bg-white border border-[#e4e4e7] divide-y divide-[#f4f4f5] shadow-sm"></div>
+      </div>
+
+      <!-- Sidebar Navigation -->
+      <nav id="sidebar-nav" class="flex-1 overflow-y-auto p-3.5 space-y-0.5 text-[13px]">
+        <div class="px-2.5 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-[#71717a]">Guide Contents</div>
+        <a href="#overview" data-nav="overview" class="nav-link flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[#52525b] hover:bg-[#f4f4f5] hover:text-[#18181b] transition">
+          <span>Overview &amp; Simulator</span>
+        </a>
+        <a href="#tiers" data-nav="tiers" class="nav-link flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[#52525b] hover:bg-[#f4f4f5] hover:text-[#18181b] transition">
+          <span>Response Tiers</span>
+        </a>
+        <a href="#protected" data-nav="protected" class="nav-link flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[#52525b] hover:bg-[#f4f4f5] hover:text-[#18181b] transition">
+          <span>What It Never Touches</span>
+        </a>
+        <a href="#install" data-nav="install" class="nav-link flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[#52525b] hover:bg-[#f4f4f5] hover:text-[#18181b] transition">
+          <span>Installation</span>
+        </a>
+        <a href="#commands" data-nav="commands" class="nav-link flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[#52525b] hover:bg-[#f4f4f5] hover:text-[#18181b] transition">
+          <span>Commands Reference</span>
+        </a>
+        <a href="#gui-explorer" data-nav="gui-explorer" class="nav-link flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[#52525b] hover:bg-[#f4f4f5] hover:text-[#18181b] transition">
+          <span>The Management GUI</span>
+        </a>
+        <a href="#distance-chunks" data-nav="distance-chunks" class="nav-link flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[#52525b] hover:bg-[#f4f4f5] hover:text-[#18181b] transition">
+          <span>Distance &amp; Chunk Tracker</span>
+        </a>
+        <a href="#config" data-nav="config" class="nav-link flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[#52525b] hover:bg-[#f4f4f5] hover:text-[#18181b] transition">
+          <span>config.yml &amp; Small Caps</span>
+        </a>
+        <a href="#tips-troubleshooting" data-nav="tips-troubleshooting" class="nav-link flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[#52525b] hover:bg-[#f4f4f5] hover:text-[#18181b] transition">
+          <span>Lag Tips &amp; Troubleshooting</span>
+        </a>
+      </nav>
+
+      <!-- Minimal Spec Summary -->
+      <div class="p-4 border-t border-[#e4e4e7] text-xs text-[#52525b] space-y-1.5 bg-white">
+        <div class="flex items-center justify-between">
+          <span class="text-[#71717a]">Platform</span>
+          <span class="font-mono text-[#18181b]">Paper 26.3</span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-[#71717a]">Java Version</span>
+          <span class="font-mono text-[#18181b]">Java 25</span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-[#71717a]">Mob AI</span>
+          <span class="font-mono text-[#16a34a] font-medium">Never Disabled</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Centered Readable Main Documentation Column (max-w-[820px]) -->
+    <main class="flex-1 min-w-0 px-5 sm:px-10 py-10 lg:py-14">
+      <div class="max-w-[820px] mx-auto space-y-16">
+
+        <!-- 1. HEADER, OVERVIEW & INTERACTIVE TPS SIMULATOR -->
+        <section id="overview" class="scroll-mt-16 space-y-8">
+          <div class="space-y-4">
+            <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
+              <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">Paper 26.3</span>
+              <span class="px-2 py-0.5 rounded bg-[#f4f4f5] text-[#52525b] border border-[#e4e4e7]">Java 25</span>
+              <span class="px-2 py-0.5 rounded bg-[#f4f4f5] text-[#52525b] border border-[#e4e4e7]">v1.0.0 Documentation</span>
+            </div>
+
+            <h1 class="text-3xl sm:text-4xl font-bold tracking-tight text-[#18181b]">
+              Kvoptimizer — Server Optimizer Plugin Guide
+            </h1>
+
+            <p class="text-base text-[#52525b] leading-relaxed">
+              A TPS-based optimizer for <strong class="font-semibold text-[#18181b]">Paper 26.3 (Java 25)</strong>. It watches server TPS and cleans up automatically when the server starts to lag. <strong class="font-semibold text-[#18181b]">It never disables mob AI.</strong>
+            </p>
+          </div>
+
+          <!-- Core Mechanics Summary Strip -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="p-4 rounded-xl bg-[#fafafa] border border-[#e4e4e7] space-y-1">
+              <div class="text-xs font-mono text-[#71717a]">10s Rolling Average</div>
+              <div class="text-sm font-semibold text-[#18181b]">Spike-Resistant Sampling</div>
+              <p class="text-xs text-[#52525b] leading-relaxed">Samples TPS once per second and averages over 10 seconds by default so a single lag spike never triggers a cleanup.</p>
+            </div>
+            <div class="p-4 rounded-xl bg-[#fafafa] border border-[#e4e4e7] space-y-1">
+              <div class="text-xs font-mono text-[#71717a]">5s Advance Notice</div>
+              <div class="text-sm font-semibold text-[#18181b]">Multi-Channel Warning</div>
+              <p class="text-xs text-[#52525b] leading-relaxed">Players receive a 5-second warning in chat, action bar, and sound, followed by counts of removed mobs, items, and animals.</p>
+            </div>
+            <div class="p-4 rounded-xl bg-[#fafafa] border border-[#e4e4e7] space-y-1">
+              <div class="text-xs font-mono text-[#71717a]">30s Cooldown</div>
+              <div class="text-sm font-semibold text-[#18181b]">Anti-Loop Protection</div>
+              <p class="text-xs text-[#52525b] leading-relaxed">A mandatory 30-second cooldown prevents cleanups from firing back-to-back during sustained load.</p>
+            </div>
+          </div>
+
+          <!-- Minimal Light Interactive TPS & Tier Simulator -->
+          <div class="rounded-xl bg-[#fafafa] border border-[#e4e4e7] p-5 sm:p-6 space-y-6">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#e4e4e7]">
+              <div>
+                <h2 class="text-sm font-semibold text-[#18181b]">Interactive TPS &amp; Tier Simulator</h2>
+                <p class="text-xs text-[#71717a]">Adjust the 10-second rolling TPS average to preview tier behavior and player notifications</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button onclick="setSimulatedTPS(20.0)" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white hover:bg-emerald-50 text-[#18181b] hover:text-emerald-800 border border-[#e4e4e7] transition">
+                  20.0 TPS — Normal
+                </button>
+                <button onclick="setSimulatedTPS(17.5)" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white hover:bg-amber-50 text-[#18181b] hover:text-amber-800 border border-[#e4e4e7] transition">
+                  17.5 TPS — Tier 1
+                </button>
+                <button onclick="setSimulatedTPS(14.0)" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white hover:bg-rose-50 text-[#18181b] hover:text-rose-800 border border-[#e4e4e7] transition">
+                  14.0 TPS — Tier 2
+                </button>
+              </div>
+            </div>
+
+            <!-- Slider + Readout -->
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+              <div class="md:col-span-6 space-y-4">
+                <div class="p-4 rounded-lg bg-white border border-[#e4e4e7] space-y-3">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-mono text-[#71717a]">10s Average TPS</span>
+                    <span id="sim-tier-badge" class="px-2 py-0.5 rounded text-xs font-mono font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      Normal (TPS ≥ 19.0)
+                    </span>
+                  </div>
+                  <div class="flex items-baseline gap-1.5">
+                    <span id="sim-tps-value" class="text-3xl font-bold font-mono text-[#16a34a]">20.0</span>
+                    <span class="text-xs font-mono text-[#71717a]">/ 20.0 TPS</span>
+                  </div>
+                  <input id="tps-slider" type="range" min="10.0" max="20.0" step="0.1" value="20.0" class="w-full text-[#16a34a]" />
+                  <div class="flex justify-between text-[11px] font-mono text-[#71717a]">
+                    <span>10.0</span>
+                    <span>16.0 (Critical)</span>
+                    <span>19.0 (Normal)</span>
+                    <span>20.0</span>
+                  </div>
+                </div>
+
+                <!-- Active Parameters -->
+                <div class="grid grid-cols-2 gap-3">
+                  <div class="p-3.5 rounded-lg bg-white border border-[#e4e4e7]">
+                    <div class="text-[11px] text-[#71717a]">View / Sim Distance</div>
+                    <div id="sim-distance-readout" class="text-base font-mono font-semibold text-[#18181b] mt-0.5">Default (Unchanged)</div>
+                  </div>
+                  <div class="p-3.5 rounded-lg bg-white border border-[#e4e4e7]">
+                    <div class="text-[11px] text-[#71717a]">Cleanup Scope</div>
+                    <div id="sim-cleanup-scope" class="text-base font-semibold text-[#18181b] mt-0.5">None (Idle)</div>
+                  </div>
+                </div>
+
+                <div id="sim-rules-summary" class="p-3.5 rounded-lg bg-white border border-[#e4e4e7] text-xs text-[#52525b] leading-relaxed">
+                  Server is running at or above 19.0 TPS. No entities are removed and player distances remain unchanged.
+                </div>
+              </div>
+
+              <!-- Light In-Game Chat & Action Bar Preview -->
+              <div class="md:col-span-6 rounded-lg bg-white border border-[#e4e4e7] p-4 space-y-3.5">
+                <div class="flex items-center justify-between border-b border-[#f4f4f5] pb-2.5">
+                  <span class="text-xs font-mono font-medium text-[#52525b]">Player Notification Preview</span>
+                  <button onclick="triggerSimulatedCountdown()" class="px-2.5 py-1 rounded bg-[#f4f4f5] hover:bg-[#e4e4e7] text-[11px] font-mono text-[#18181b] transition">
+                    Simulate 5s Warning
+                  </button>
+                </div>
+
+                <div class="space-y-1">
+                  <div class="text-[11px] font-mono text-[#71717a]">Chat Output (Auto Small Caps)</div>
+                  <div id="sim-chat-box" class="p-3 rounded-md bg-[#f8fafc] border border-[#e4e4e7] font-mono text-xs leading-relaxed min-h-[76px] flex flex-col justify-center">
+                    <!-- Populated by JS -->
+                  </div>
+                </div>
+
+                <div class="space-y-1">
+                  <div class="text-[11px] font-mono text-[#71717a]">Action Bar &amp; Sound Cue</div>
+                  <div id="sim-actionbar-box" class="px-3 py-2 rounded-md bg-[#f8fafc] border border-[#e4e4e7] text-center font-mono text-xs text-[#18181b]">
+                    <!-- Populated by JS -->
+                  </div>
+                </div>
+
+                <div class="pt-1 flex items-center justify-between text-[11px] text-[#71717a]">
+                  <span>Sound Alert: <strong id="sim-sound-status" class="font-medium text-[#18181b]">Idle</strong></span>
+                  <span>Mob AI Disabled: <strong class="font-mono font-medium text-[#16a34a]">Never</strong></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <hr class="border-[#e4e4e7]" />
+
+        <!-- 2. RESPONSE TIERS TABLE / BREAKDOWN -->
+        <section id="tiers" class="scroll-mt-16 space-y-5">
+          <div class="space-y-1.5">
+            <h2 class="text-xl sm:text-2xl font-bold text-[#18181b]">Response Tiers</h2>
+            <p class="text-sm text-[#52525b]">
+              Actions escalate automatically based on the 10-second rolling average TPS.
+            </p>
+          </div>
+
+          <div class="overflow-x-auto rounded-xl border border-[#e4e4e7]">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr class="bg-[#fafafa] border-b border-[#e4e4e7] text-xs font-mono text-[#52525b]">
+                  <th class="py-3 px-4 font-semibold">State / Tier</th>
+                  <th class="py-3 px-4 font-semibold">TPS Range</th>
+                  <th class="py-3 px-4 font-semibold">Entity &amp; Item Actions</th>
+                  <th class="py-3 px-4 font-semibold">View / Sim Distance</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[#e4e4e7] bg-white">
+                <tr>
+                  <td class="py-3.5 px-4 align-top">
+                    <span class="inline-block px-2 py-0.5 rounded text-xs font-mono font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">Normal</span>
+                  </td>
+                  <td class="py-3.5 px-4 font-mono text-xs text-[#18181b] align-top whitespace-nowrap">TPS ≥ 19.0</td>
+                  <td class="py-3.5 px-4 text-xs text-[#52525b] align-top">Nothing happens.</td>
+                  <td class="py-3.5 px-4 text-xs text-[#52525b] align-top">Unchanged (restores saved values after 30s ≥ 19.0).</td>
+                </tr>
+                <tr>
+                  <td class="py-3.5 px-4 align-top">
+                    <span class="inline-block px-2 py-0.5 rounded text-xs font-mono font-medium bg-amber-50 text-amber-800 border border-amber-200">Tier 1</span>
+                  </td>
+                  <td class="py-3.5 px-4 font-mono text-xs text-[#18181b] align-top whitespace-nowrap">16.0 to 19.0</td>
+                  <td class="py-3.5 px-4 text-xs text-[#52525b] align-top">All unprotected <strong class="text-[#18181b]">hostile mobs</strong> are removed.</td>
+                  <td class="py-3.5 px-4 text-xs text-[#52525b] align-top">Lowered slightly to <code class="font-mono text-[#18181b] bg-[#f4f4f5] px-1 py-0.5 rounded">8</code> view / <code class="font-mono text-[#18181b] bg-[#f4f4f5] px-1 py-0.5 rounded">6</code> sim by default.</td>
+                </tr>
+                <tr>
+                  <td class="py-3.5 px-4 align-top">
+                    <span class="inline-block px-2 py-0.5 rounded text-xs font-mono font-medium bg-rose-50 text-rose-800 border border-rose-200">Tier 2</span>
+                  </td>
+                  <td class="py-3.5 px-4 font-mono text-xs text-[#18181b] align-top whitespace-nowrap">TPS &lt; 16.0</td>
+                  <td class="py-3.5 px-4 text-xs text-[#52525b] align-top space-y-1">
+                    <div>• All unprotected <strong class="text-[#18181b]">hostile mobs</strong> removed.</div>
+                    <div>• <strong class="text-[#18181b]">Dropped items</strong> older than <code class="font-mono text-[#18181b]">30s</code> cleared.</div>
+                    <div>• <strong class="text-[#18181b]">Animals</strong> above <code class="font-mono text-[#18181b]">20 per chunk</code> culled.</div>
+                  </td>
+                  <td class="py-3.5 px-4 text-xs text-[#52525b] align-top">Lowered further to <code class="font-mono text-[#18181b] bg-[#f4f4f5] px-1 py-0.5 rounded">5</code> view / <code class="font-mono text-[#18181b] bg-[#f4f4f5] px-1 py-0.5 rounded">4</code> sim by default.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <hr class="border-[#e4e4e7]" />
+
+        <!-- 3. WHAT IT NEVER TOUCHES -->
+        <section id="protected" class="scroll-mt-16 space-y-5">
+          <div class="space-y-1.5">
+            <h2 class="text-xl sm:text-2xl font-bold text-[#18181b]">What It Never Touches</h2>
+            <p class="text-sm text-[#52525b]">
+              Built-in safeguards ensure gameplay mechanics, farms, trading halls, and player companions remain intact.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div class="p-4 rounded-xl bg-white border border-[#e4e4e7] space-y-1">
+              <div class="flex items-center justify-between">
+                <h3 class="text-sm font-semibold text-[#18181b]">Mob AI</h3>
+                <span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Core Guarantee</span>
+              </div>
+              <p class="text-xs text-[#52525b] leading-relaxed">Mobs are only removed during cleanups—never made unaware or stripped of AI.</p>
+            </div>
+
+            <div class="p-4 rounded-xl bg-white border border-[#e4e4e7] space-y-1">
+              <div class="flex items-center justify-between">
+                <h3 class="text-sm font-semibold text-[#18181b]">Villagers &amp; Zombie Villagers</h3>
+                <span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[#f4f4f5] text-[#52525b] border border-[#e4e4e7]">Hardcoded</span>
+              </div>
+              <p class="text-xs text-[#52525b] leading-relaxed">Protected directly in code and cannot be taken off the protected list.</p>
+            </div>
+
+            <div class="p-4 rounded-xl bg-white border border-[#e4e4e7] space-y-1">
+              <h3 class="text-sm font-semibold text-[#18181b]">Bosses</h3>
+              <p class="text-xs text-[#52525b] leading-relaxed">Boss entities such as the <strong class="text-[#18181b]">Wither</strong> and <strong class="text-[#18181b]">Ender Dragon</strong> are never removed.</p>
+            </div>
+
+            <div class="p-4 rounded-xl bg-white border border-[#e4e4e7] space-y-1">
+              <h3 class="text-sm font-semibold text-[#18181b]">Named, Leashed &amp; Ridden Mobs</h3>
+              <p class="text-xs text-[#52525b] leading-relaxed">Mobs with name tags, on a lead, or with a player riding them are automatically skipped.</p>
+            </div>
+
+            <div class="p-4 rounded-xl bg-white border border-[#e4e4e7] space-y-1">
+              <h3 class="text-sm font-semibold text-[#18181b]">Tamed Animals</h3>
+              <p class="text-xs text-[#52525b] leading-relaxed">Tamed pets and mounts are excluded from per-chunk animal culling.</p>
+            </div>
+
+            <div class="p-4 rounded-xl bg-white border border-[#e4e4e7] space-y-1">
+              <h3 class="text-sm font-semibold text-[#18181b]">Whitelisted Entity Types</h3>
+              <p class="text-xs text-[#52525b] leading-relaxed">Any entity type added to <code class="font-mono text-[#18181b]">whitelist</code> in <code class="font-mono text-[#18181b]">config.yml</code> or via <code class="font-mono text-[#18181b]">/optimizer whitelist add</code>.</p>
+            </div>
+          </div>
+        </section>
+
+        <hr class="border-[#e4e4e7]" />
+
+        <!-- 4. INSTALLATION -->
+        <section id="install" class="scroll-mt-16 space-y-5">
+          <div class="space-y-1.5">
+            <h2 class="text-xl sm:text-2xl font-bold text-[#18181b]">Installation</h2>
+            <p class="text-sm text-[#52525b]">
+              Compile from source using <strong class="text-[#18181b]">Java 25</strong> and <strong class="text-[#18181b]">Maven</strong> for <strong class="text-[#18181b]">Paper 26.3</strong>.
+            </p>
+          </div>
+
+          <ol class="space-y-4">
+            <li class="p-4 rounded-xl bg-[#fafafa] border border-[#e4e4e7] space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="text-sm font-semibold text-[#18181b]">1. Unzip project &amp; check <code class="font-mono text-xs bg-white px-1.5 py-0.5 rounded border border-[#e4e4e7]">pom.xml</code></div>
+                <button onclick="copyText('[26.3.build,)', 'Copied API range')" class="px-2.5 py-1 rounded bg-white hover:bg-[#f4f4f5] text-xs font-mono text-[#18181b] border border-[#e4e4e7] transition">
+                  Copy [26.3.build,)
+                </button>
+              </div>
+              <p class="text-xs text-[#52525b] leading-relaxed">
+                The <code class="font-mono text-[#18181b]">paper-api</code> version is set to <code class="font-mono text-[#18181b]">[26.3.build,)</code>, which resolves the latest 26.3 build. Replace it with an exact version string if you want to lock it.
+              </p>
+            </li>
+
+            <li class="p-4 rounded-xl bg-[#fafafa] border border-[#e4e4e7] space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="text-sm font-semibold text-[#18181b]">2. Build with Java 25 and Maven</div>
+                <button onclick="copyText('mvn clean package', 'Copied Maven command')" class="px-2.5 py-1 rounded bg-white hover:bg-[#f4f4f5] text-xs font-mono text-[#16a34a] font-medium border border-[#e4e4e7] transition">
+                  Copy Command
+                </button>
+              </div>
+              <div class="p-3 rounded-lg bg-white border border-[#e4e4e7] font-mono text-xs text-[#18181b]">
+                mvn clean package
+              </div>
+            </li>
+
+            <li class="p-4 rounded-xl bg-[#fafafa] border border-[#e4e4e7] space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="text-sm font-semibold text-[#18181b]">3. Deploy JAR &amp; restart server</div>
+                <button onclick="copyText('org.kvoptimizer.Kvoptimizer', 'Copied main class')" class="px-2.5 py-1 rounded bg-white hover:bg-[#f4f4f5] text-xs font-mono text-[#18181b] border border-[#e4e4e7] transition">
+                  Copy Main Class
+                </button>
+              </div>
+              <p class="text-xs text-[#52525b] leading-relaxed">
+                Copy <code class="font-mono text-[#18181b] bg-white px-1.5 py-0.5 rounded border border-[#e4e4e7]">target/kvoptimizer-1.0.0.jar</code> into your server's <code class="font-mono text-[#18181b]">plugins/</code> folder and restart. The main class is <code class="font-mono text-[#18181b]">org.kvoptimizer.Kvoptimizer</code>.
+              </p>
+            </li>
+          </ol>
+        </section>
+
+        <hr class="border-[#e4e4e7]" />
+
+        <!-- 5. COMMANDS REFERENCE -->
+        <section id="commands" class="scroll-mt-16 space-y-5">
+          <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div class="space-y-1.5">
+              <h2 class="text-xl sm:text-2xl font-bold text-[#18181b]">Commands</h2>
+              <p class="text-sm text-[#52525b]">
+                Requires <code class="font-mono text-xs bg-[#f4f4f5] text-[#18181b] px-1.5 py-0.5 rounded border border-[#e4e4e7]">kvoptimizer.admin</code> (<strong class="text-[#18181b]">op</strong> by default). Short alias: <code class="font-mono text-xs bg-[#f4f4f5] text-[#18181b] px-1.5 py-0.5 rounded border border-[#e4e4e7]">/opt</code>.
+              </p>
+            </div>
+            <input id="command-search" type="text" placeholder="Filter commands..." class="w-full sm:w-56 bg-white border border-[#e4e4e7] focus:border-[#16a34a] rounded-lg px-3 py-1.5 text-xs text-[#18181b] placeholder-[#a1a1aa] focus:outline-none transition" />
+          </div>
+
+          <div id="commands-list" class="divide-y divide-[#e4e4e7] rounded-xl border border-[#e4e4e7] bg-white overflow-hidden">
+            <!-- Populated by JS -->
+          </div>
+        </section>
+
+        <hr class="border-[#e4e4e7]" />
+
+        <!-- 6. THE GUI (/optimizer) -->
+        <section id="gui-explorer" class="scroll-mt-16 space-y-5">
+          <div class="space-y-1.5">
+            <h2 class="text-xl sm:text-2xl font-bold text-[#18181b]">The Management GUI (<code class="font-mono text-lg text-[#16a34a]">/optimizer</code>)</h2>
+            <p class="text-sm text-[#52525b] leading-relaxed">
+              Open in-game with <code class="font-mono text-xs bg-[#f4f4f5] text-[#18181b] px-1.5 py-0.5 rounded border border-[#e4e4e7]">/optimizer</code>. <strong class="text-[#18181b]">Left-click</strong> raises a value or toggles an option, <strong class="text-[#18181b]">Right-click</strong> lowers it, and <strong class="text-[#18181b]">Shift-click</strong> uses larger steps. Changes save to <code class="font-mono text-xs text-[#18181b]">config.yml</code> and take effect straight away.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+            <!-- Minimal Light Inventory Grid (7 cols) -->
+            <div class="md:col-span-7 rounded-xl bg-[#fafafa] border border-[#e4e4e7] p-4 space-y-3">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-mono font-semibold text-[#18181b]">/optimizer Menu Slots</span>
+                <button onclick="resetGuiState()" class="text-[#71717a] hover:text-[#18181b] font-mono underline">Reset</button>
+              </div>
+
+              <div id="mc-chest-grid" class="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                <!-- Slots generated by JS -->
+              </div>
+
+              <div class="pt-2 border-t border-[#e4e4e7] flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-[#71717a]">
+                <span>Left-click: + / Toggle</span>
+                <span>Right-click: -</span>
+                <span>Shift-click: Big Step</span>
+              </div>
+            </div>
+
+            <!-- Selected Slot Inspector & Live YAML Effect (5 cols) -->
+            <div class="md:col-span-5 rounded-xl bg-white border border-[#e4e4e7] p-4 space-y-4">
+              <div class="flex items-center justify-between border-b border-[#f4f4f5] pb-2.5">
+                <span class="text-[11px] font-mono uppercase tracking-wider text-[#71717a]">Slot Inspector</span>
+                <span id="gui-slot-category" class="px-2 py-0.5 rounded text-[10px] font-mono bg-[#f4f4f5] text-[#52525b]">TOGGLE</span>
+              </div>
+
+              <div class="space-y-1">
+                <h3 id="gui-slot-title" class="text-sm font-semibold text-[#18181b]">Tier 1 Actions</h3>
+                <div id="gui-slot-value" class="text-xs font-mono font-medium text-[#16a34a]">Enabled (true)</div>
+                <p id="gui-slot-desc" class="text-xs text-[#52525b] leading-relaxed pt-1"></p>
+              </div>
+
+              <div id="gui-touch-controls" class="flex flex-wrap gap-1.5">
+                <!-- Touch / Click action buttons -->
+              </div>
+
+              <div class="space-y-1 pt-2 border-t border-[#f4f4f5]">
+                <div class="text-[10px] font-mono text-[#71717a] uppercase">Live config.yml Change</div>
+                <pre id="gui-yaml-preview" class="p-2.5 rounded-lg bg-[#f8fafc] border border-[#e4e4e7] font-mono text-xs text-[#18181b] overflow-x-auto"></pre>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <hr class="border-[#e4e4e7]" />
+
+        <!-- 7. DYNAMIC VIEW & SIMULATION DISTANCE + CHUNK TRACKER -->
+        <section id="distance-chunks" class="scroll-mt-16 space-y-5">
+          <div class="space-y-1.5">
+            <h2 class="text-xl sm:text-2xl font-bold text-[#18181b]">Dynamic Distance &amp; Chunk Generation Tracker</h2>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- Dynamic Distance Card -->
+            <div class="p-5 rounded-xl bg-[#fafafa] border border-[#e4e4e7] space-y-3">
+              <h3 class="text-base font-semibold text-[#18181b]">Dynamic View &amp; Simulation Distance</h3>
+              <p class="text-xs text-[#52525b] leading-relaxed">
+                When a cleanup runs, every player's distances are lowered to the values for that tier (<strong class="text-[#18181b] font-mono">8 and 6</strong> for Tier 1, <strong class="text-[#18181b] font-mono">5 and 4</strong> for Tier 2 by default).
+              </p>
+              <ul class="space-y-2 text-xs text-[#52525b] leading-relaxed">
+                <li>• <strong class="text-[#18181b]">Only lowered, never raised:</strong> Players with lower existing distances are never raised.</li>
+                <li>• <strong class="text-[#18181b]">Automatic restore:</strong> Original values are saved and restored once TPS stays at or above the normal threshold for <strong class="text-[#18181b]">30 seconds</strong>, or when the plugin shuts down.</li>
+                <li>• <strong class="text-[#18181b]">New joins:</strong> Players who join during a reduction receive the lowered values automatically.</li>
+              </ul>
+            </div>
+
+            <!-- Chunk Generation Tracker Card -->
+            <div class="p-5 rounded-xl bg-[#fafafa] border border-[#e4e4e7] space-y-3">
+              <h3 class="text-base font-semibold text-[#18181b]">Chunk Generation Tracker</h3>
+              <p class="text-xs text-[#52525b] leading-relaxed">
+                Every newly generated chunk is credited to the nearest player within <strong class="text-[#18181b] font-mono">48 chunks</strong>. Use <code class="font-mono text-[#18181b] bg-white px-1 py-0.5 rounded border border-[#e4e4e7]">/optimizer chunks</code> or the GUI to inspect top generators.
+              </p>
+              <ul class="space-y-2 text-xs text-[#52525b] leading-relaxed">
+                <li>• <strong class="text-[#18181b]">Admin alerts:</strong> Admins receive an alert when a player passes <strong class="text-[#18181b] font-mono">200 new chunks/min</strong> (configurable; <code class="font-mono text-[#18181b]">0</code> turns it off).</li>
+                <li>• <strong class="text-[#18181b]">Cleanup attribution:</strong> The cleanup log line also names the top chunk generator.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <hr class="border-[#e4e4e7]" />
+
+        <!-- 8. CONFIG.YML REFERENCE & SMALL CAPS PREVIEWER -->
+        <section id="config" class="scroll-mt-16 space-y-5">
+          <div class="space-y-1.5">
+            <h2 class="text-xl sm:text-2xl font-bold text-[#18181b]">Key Settings in <code class="font-mono text-lg text-[#16a34a]">config.yml</code></h2>
+            <p class="text-sm text-[#52525b]">
+              Message text is converted to <strong class="text-[#18181b]">small caps</strong> automatically, while <strong class="text-[#18181b]">MiniMessage colour tags</strong> are left untouched.
+            </p>
+          </div>
+
+          <!-- Clean Off-White Code Block -->
+          <div class="rounded-xl border border-[#e4e4e7] bg-[#f8fafc] overflow-hidden">
+            <div class="px-4 py-2.5 bg-[#f4f4f5] border-b border-[#e4e4e7] flex items-center justify-between">
+              <span class="font-mono text-xs font-medium text-[#52525b]">plugins/Kvoptimizer/config.yml</span>
+              <button onclick="copyFullYaml()" class="px-2.5 py-1 rounded bg-white hover:bg-[#fafafa] text-xs font-mono text-[#18181b] border border-[#e4e4e7] transition">
+                Copy YAML
+              </button>
+            </div>
+            <pre id="yaml-reference-block" class="p-4 font-mono text-xs leading-relaxed text-[#18181b] overflow-x-auto"><span class="text-[#71717a]"># Tier boundaries</span>
+<span class="text-teal-700 font-semibold">thresholds</span>:
+  <span class="text-[#18181b]">normal</span>: <span class="text-emerald-700">19.0</span>
+  <span class="text-[#18181b]">critical</span>: <span class="text-emerald-700">16.0</span>
+
+<span class="text-[#71717a]"># Averaging window &amp; minimum spacing between cleanups</span>
+<span class="text-teal-700 font-semibold">sample-window-seconds</span>: <span class="text-emerald-700">10</span>
+<span class="text-teal-700 font-semibold">cooldown-seconds</span>: <span class="text-emerald-700">30</span>
+
+<span class="text-[#71717a]"># Worlds to optimize ([] = all worlds)</span>
+<span class="text-teal-700 font-semibold">worlds</span>: []
+
+<span class="text-[#71717a]"># Per-tier removal rules</span>
+<span class="text-teal-700 font-semibold">tier1</span>:
+  <span class="text-[#18181b]">enabled</span>: <span class="text-amber-700">true</span>
+  <span class="text-[#18181b]">remove-hostiles</span>: <span class="text-amber-700">true</span>
+
+<span class="text-teal-700 font-semibold">tier2</span>:
+  <span class="text-[#18181b]">enabled</span>: <span class="text-amber-700">true</span>
+  <span class="text-[#18181b]">remove-hostiles</span>: <span class="text-amber-700">true</span>
+  <span class="text-[#18181b]">item-min-age-seconds</span>: <span class="text-emerald-700">30</span>
+  <span class="text-[#18181b]">max-animals-per-chunk</span>: <span class="text-emerald-700">20</span>
+
+<span class="text-[#71717a]"># Warning countdown, action bar, sound &amp; message text</span>
+<span class="text-teal-700 font-semibold">notification</span>:
+  <span class="text-[#18181b]">enabled</span>: <span class="text-amber-700">true</span>
+  <span class="text-[#18181b]">warning-seconds</span>: <span class="text-emerald-700">5</span>
+  <span class="text-[#18181b]">action-bar</span>: <span class="text-amber-700">true</span>
+  <span class="text-[#18181b]">sound</span>: <span class="text-amber-700">true</span>
+  <span class="text-[#18181b]">warning-message</span>: <span class="text-[#52525b]">"&lt;gold&gt;Cleanup in &lt;red&gt;{seconds}s&lt;/red&gt; due to low TPS!&lt;/gold&gt;"</span>
+
+<span class="text-[#71717a]"># Extra protected entity types</span>
+<span class="text-teal-700 font-semibold">whitelist</span>:
+  - <span class="text-[#52525b]">iron_golem</span>
+
+<span class="text-[#71717a]"># Per-tier distances, restore delay &amp; messages</span>
+<span class="text-teal-700 font-semibold">dynamic-distance</span>:
+  <span class="text-[#18181b]">enabled</span>: <span class="text-amber-700">true</span>
+  <span class="text-[#18181b]">tier1-view</span>: <span class="text-emerald-700">8</span>
+  <span class="text-[#18181b]">tier1-simulation</span>: <span class="text-emerald-700">6</span>
+  <span class="text-[#18181b]">tier2-view</span>: <span class="text-emerald-700">5</span>
+  <span class="text-[#18181b]">tier2-simulation</span>: <span class="text-emerald-700">4</span>
+  <span class="text-[#18181b]">restore-seconds</span>: <span class="text-emerald-700">30</span>
+
+<span class="text-[#71717a]"># Chunk tracking &amp; admin alert threshold (0 = off)</span>
+<span class="text-teal-700 font-semibold">chunk-tracker</span>:
+  <span class="text-[#18181b]">enabled</span>: <span class="text-amber-700">true</span>
+  <span class="text-[#18181b]">alert-rate-per-minute</span>: <span class="text-emerald-700">200</span></pre>
+          </div>
+
+          <!-- Inline Small Caps + MiniMessage Previewer -->
+          <div class="rounded-xl bg-[#fafafa] border border-[#e4e4e7] p-4 sm:p-5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-[#18181b]">Small Caps &amp; MiniMessage Converter</span>
+              <span class="text-[11px] font-mono text-[#71717a]">Tags like &lt;red&gt;, &lt;gray&gt;, &lt;green&gt; are preserved</span>
+            </div>
+
+            <input id="minimessage-input" type="text" value="<gray>[Kvoptimizer]</gray> <red>Cleanup in 5s!</red> <green>Mob AI remains active.</green>" class="w-full rounded-lg bg-white border border-[#e4e4e7] focus:border-[#16a34a] px-3 py-2 font-mono text-xs text-[#18181b] focus:outline-none" />
+
+            <div class="p-3 rounded-lg bg-white border border-[#e4e4e7] font-mono text-xs" id="minimessage-output">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+        </section>
+
+        <hr class="border-[#e4e4e7]" />
+
+        <!-- 9. TIPS FOR CHUNK-LOADING LAG & TROUBLESHOOTING -->
+        <section id="tips-troubleshooting" class="scroll-mt-16 space-y-6 pb-8">
+          <div class="space-y-4">
+            <div class="space-y-1">
+              <h2 class="text-xl sm:text-2xl font-bold text-[#18181b]">Tips for Chunk-Loading Lag</h2>
+              <p class="text-sm text-[#52525b]">
+                Kvoptimizer reacts <em>after</em> TPS drops. For lag caused by exploration, pair it with these preventative steps:
+              </p>
+            </div>
+
+            <div class="rounded-xl bg-[#fafafa] border border-[#e4e4e7] p-4 sm:p-5">
+              <ul class="space-y-2.5 text-xs sm:text-sm text-[#52525b]">
+                <li>1. <strong class="text-[#18181b]">Pregenerate your world</strong> and set a <strong class="text-[#18181b]">world border</strong>.</li>
+                <li>2. Lower <code class="font-mono text-xs bg-white text-[#18181b] px-1.5 py-0.5 rounded border border-[#e4e4e7]">simulation-distance</code> in <code class="font-mono text-xs text-[#18181b]">server.properties</code>.</li>
+                <li>3. Limit <code class="font-mono text-xs bg-white text-[#18181b] px-1.5 py-0.5 rounded border border-[#e4e4e7]">player-max-chunk-generate-rate</code> in <code class="font-mono text-xs text-[#18181b]">config/paper-global.yml</code>.</li>
+                <li>4. Use <code class="font-mono text-xs bg-white text-[#18181b] px-1.5 py-0.5 rounded border border-[#e4e4e7]">/optimizer chunks</code> to confirm whether a few players are responsible.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="space-y-3">
+            <h2 class="text-xl sm:text-2xl font-bold text-[#18181b]">Troubleshooting</h2>
+
+            <div class="divide-y divide-[#e4e4e7] rounded-xl border border-[#e4e4e7] bg-white">
+              <div class="p-4 space-y-1">
+                <div class="text-sm font-semibold text-[#18181b]">Build cannot find <code class="font-mono text-xs bg-[#f4f4f5] px-1.5 py-0.5 rounded">paper-api</code></div>
+                <p class="text-xs text-[#52525b]">Check the <code class="font-mono text-[#18181b]">paper-api</code> version in <code class="font-mono text-[#18181b]">pom.xml</code> against your server version.</p>
+              </div>
+
+              <div class="p-4 space-y-1">
+                <div class="text-sm font-semibold text-[#18181b]">Plugin will not load</div>
+                <p class="text-xs text-[#52525b]">Make sure <code class="font-mono text-[#18181b]">api-version</code> in <code class="font-mono text-[#18181b]">plugin.yml</code> matches your server and you are running on <strong class="text-[#18181b]">Java 25</strong>.</p>
+              </div>
+
+              <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div class="space-y-1">
+                  <div class="text-sm font-semibold text-[#18181b]">Distances stay low after a test</div>
+                  <p class="text-xs text-[#52525b]">Run <code class="font-mono text-[#18181b] bg-[#f4f4f5] px-1.5 py-0.5 rounded">/optimizer distance restore</code> to restore all players immediately.</p>
+                </div>
+                <button onclick="copyText('/optimizer distance restore', 'Copied command')" class="self-start sm:self-center shrink-0 px-2.5 py-1 rounded bg-[#fafafa] hover:bg-[#f4f4f5] text-xs font-mono text-[#18181b] border border-[#e4e4e7] transition">
+                  Copy Command
+                </button>
+              </div>
+
+              <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div class="space-y-1">
+                  <div class="text-sm font-semibold text-[#18181b]">A mob type keeps getting removed</div>
+                  <p class="text-xs text-[#52525b]">Add it to the whitelist with <code class="font-mono text-[#18181b] bg-[#f4f4f5] px-1.5 py-0.5 rounded">/optimizer whitelist add &lt;entity&gt;</code>.</p>
+                </div>
+                <button onclick="copyText('/optimizer whitelist add ', 'Copied command')" class="self-start sm:self-center shrink-0 px-2.5 py-1 rounded bg-[#fafafa] hover:bg-[#f4f4f5] text-xs font-mono text-[#18181b] border border-[#e4e4e7] transition">
+                  Copy Command
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <script>
+    // ==========================================
+    // 1. TOAST & CLIPBOARD HELPER
+    // ==========================================
+    function showToast(message) {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      toast.className = 'px-3.5 py-2 rounded-lg bg-white border border-[#e4e4e7] shadow-sm font-mono text-xs text-[#18181b] flex items-center gap-2 transition-all duration-200 translate-y-2 opacity-0';
+      toast.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-[#16a34a]"></span><span>${message}</span>`;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('translate-y-2', 'opacity-0');
+        setTimeout(() => toast.remove(), 250);
+      }, 2200);
+    }
+
+    function copyText(text, label = 'Copied') {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast(`${label}: ${text}`);
+      } catch (err) {
+        showToast('Unable to copy');
+      }
+      document.body.removeChild(textarea);
+    }
+
+    function copyFullYaml() {
+      const rawYaml = document.getElementById('yaml-reference-block').innerText;
+      copyText(rawYaml, 'Copied config.yml');
+    }
+
+    // ==========================================
+    // 2. SMALL CAPS & MINIMESSAGE RENDERER (LIGHT PALETTE)
+    // ==========================================
+    const SMALL_CAPS_MAP = {
+      a: 'ᴀ', b: 'ʙ', c: 'ᴄ', d: 'ᴅ', e: 'ᴇ', f: 'ꜰ', g: 'ɢ', h: 'ʜ', i: 'ɪ',
+      j: 'ᴊ', k: 'ᴋ', l: 'ʟ', m: 'ᴍ', n: 'ɴ', o: 'ᴏ', p: 'ᴘ', q: 'ǫ', r: 'ʀ',
+      s: 'ꜱ', t: 'ᴛ', u: 'ᴜ', v: 'ᴠ', w: 'ᴡ', x: 'x', y: 'ʏ', z: 'ᴢ'
+    };
+
+    function toSmallCaps(str) {
+      return str.split('').map(ch => {
+        const lower = ch.toLowerCase();
+        return SMALL_CAPS_MAP[lower] ? SMALL_CAPS_MAP[lower] : ch;
+      }).join('');
+    }
+
+    const MINI_COLORS_LIGHT = {
+      gold: '#b45309',
+      yellow: '#a16207',
+      red: '#be123c',
+      dark_red: '#9f1239',
+      green: '#15803d',
+      dark_green: '#166534',
+      aqua: '#0f766e',
+      blue: '#1d4ed8',
+      gray: '#52525b',
+      dark_gray: '#3f3f46',
+      white: '#18181b',
+      light_purple: '#7e22ce'
+    };
+
+    function renderMiniMessageSmallCaps(template) {
+      const tokens = template.split(/(<\/?[a-zA-Z0-9_#]+>)/g);
+      let colorStack = ['#18181b'];
+      let html = '';
+
+      tokens.forEach(token => {
+        if (!token) return;
+        if (token.startsWith('</') && token.endsWith('>')) {
+          if (colorStack.length > 1) colorStack.pop();
+        } else if (token.startsWith('<') && token.endsWith('>')) {
+          const tag = token.slice(1, -1).toLowerCase();
+          if (MINI_COLORS_LIGHT[tag]) {
+            colorStack.push(MINI_COLORS_LIGHT[tag]);
+          } else if (tag.startsWith('#') && (tag.length === 7 || tag.length === 4)) {
+            colorStack.push(tag);
+          }
+        } else {
+          const currentColor = colorStack[colorStack.length - 1];
+          const converted = toSmallCaps(token)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+          html += `<span style="color:${currentColor}">${converted}</span>`;
+        }
+      });
+
+      return html;
+    }
+
+    const miniInput = document.getElementById('minimessage-input');
+    const miniOutput = document.getElementById('minimessage-output');
+
+    function updateMiniMessagePreview() {
+      miniOutput.innerHTML = renderMiniMessageSmallCaps(miniInput.value);
+    }
+
+    miniInput.addEventListener('input', updateMiniMessagePreview);
+    updateMiniMessagePreview();
+
+    // ==========================================
+    // 3. INTERACTIVE TPS & TIER SIMULATOR
+    // ==========================================
+    const tpsSlider = document.getElementById('tps-slider');
+    let countdownInterval = null;
+    let currentCountdown = 5;
+
+    function setSimulatedTPS(val) {
+      tpsSlider.value = val.toFixed(1);
+      currentCountdown = 5;
+      updateSimulator(true);
+    }
+
+    function triggerSimulatedCountdown() {
+      const tps = parseFloat(tpsSlider.value);
+      if (tps >= 19.0) {
+        showToast('Lower TPS below 19.0 first to preview countdown');
+        return;
+      }
+      currentCountdown = 5;
+      updateSimulator(true);
+    }
+
+    function updateSimulator(resetTimer = false) {
+      const tps = parseFloat(tpsSlider.value);
+      const tpsDisplay = document.getElementById('sim-tps-value');
+      const tierBadge = document.getElementById('sim-tier-badge');
+      const distReadout = document.getElementById('sim-distance-readout');
+      const cleanupScope = document.getElementById('sim-cleanup-scope');
+      const rulesSummary = document.getElementById('sim-rules-summary');
+      const chatBox = document.getElementById('sim-chat-box');
+      const actionBarBox = document.getElementById('sim-actionbar-box');
+      const soundStatus = document.getElementById('sim-sound-status');
+
+      tpsDisplay.textContent = tps.toFixed(1);
+
+      if (resetTimer && countdownInterval) {
+        clearInterval(countdownInterval);
+        countdownInterval = null;
+      }
+
+      if (tps >= 19.0) {
+        tpsDisplay.className = 'text-3xl font-bold font-mono text-[#16a34a]';
+        tpsSlider.className = 'w-full text-[#16a34a]';
+        tierBadge.className = 'px-2 py-0.5 rounded text-xs font-mono font-medium bg-emerald-50 text-emerald-700 border border-emerald-200';
+        tierBadge.textContent = 'Normal (TPS ≥ 19.0)';
+        distReadout.textContent = 'Default (Unchanged)';
+        cleanupScope.textContent = 'None (Idle)';
+        rulesSummary.textContent = 'TPS is 19.0 or higher: nothing happens. If distances were lowered previously, staying ≥ 19.0 for 30 seconds restores them automatically.';
+        chatBox.innerHTML = renderMiniMessageSmallCaps('<green>[Kvoptimizer]</green> <gray>TPS is healthy (' + tps.toFixed(1) + '). No cleanup triggered.</gray>');
+        actionBarBox.innerHTML = renderMiniMessageSmallCaps('<green>Server Normal — View/Sim Distance Unchanged</green>');
+        soundStatus.textContent = 'Idle';
+      } else if (tps >= 16.0) {
+        tpsDisplay.className = 'text-3xl font-bold font-mono text-amber-700';
+        tpsSlider.className = 'w-full text-amber-600';
+        tierBadge.className = 'px-2 py-0.5 rounded text-xs font-mono font-medium bg-amber-50 text-amber-800 border border-amber-200';
+        tierBadge.textContent = 'Tier 1 (16.0 – 19.0)';
+        distReadout.textContent = '8 View / 6 Sim';
+        cleanupScope.textContent = 'Hostile Mobs Only';
+        rulesSummary.textContent = 'Tier 1 active: all unprotected hostile mobs are removed, and view/simulation distances are lowered slightly to 8 and 6.';
+        startCountdownVisuals('Tier 1', 'gold', 'Removed 48 mobs, 0 items, 0 animals.');
+      } else {
+        tpsDisplay.className = 'text-3xl font-bold font-mono text-rose-700';
+        tpsSlider.className = 'w-full text-rose-600';
+        tierBadge.className = 'px-2 py-0.5 rounded text-xs font-mono font-medium bg-rose-50 text-rose-800 border border-rose-200';
+        tierBadge.textContent = 'Tier 2 (TPS < 16.0)';
+        distReadout.textContent = '5 View / 4 Sim';
+        cleanupScope.textContent = 'Mobs + Items + Animals';
+        rulesSummary.textContent = 'Tier 2 active: hostile mobs removed, dropped items older than 30s cleared, animals above 20 per chunk culled, and view/sim distances lowered to 5 and 4.';
+        startCountdownVisuals('Tier 2', 'red', 'Removed 96 mobs, 214 items, 18 animals.');
+      }
+    }
+
+    function startCountdownVisuals(tierName, colorTag, completionText) {
+      const chatBox = document.getElementById('sim-chat-box');
+      const actionBarBox = document.getElementById('sim-actionbar-box');
+      const soundStatus = document.getElementById('sim-sound-status');
+
+      soundStatus.textContent = 'Playing Warning Sound';
+
+      const renderStep = (sec) => {
+        if (sec > 0) {
+          chatBox.innerHTML = renderMiniMessageSmallCaps(`<${colorTag}>[Kvoptimizer]</${colorTag}> <gray>${tierName} cleanup in <red>${sec}s</red>!</gray>`);
+          actionBarBox.innerHTML = renderMiniMessageSmallCaps(`<${colorTag}>${tierName} Cleanup in ${sec}s</${colorTag}>`);
+        } else {
+          chatBox.innerHTML = renderMiniMessageSmallCaps(`<green>[Kvoptimizer]</green> <gray>${completionText}</gray>`);
+          actionBarBox.innerHTML = renderMiniMessageSmallCaps(`<green>Cleanup Complete • 30s Cooldown Active</green>`);
+          soundStatus.textContent = 'Completed';
+        }
+      };
+
+      renderStep(currentCountdown);
+      if (countdownInterval) clearInterval(countdownInterval);
+      countdownInterval = setInterval(() => {
+        currentCountdown--;
+        if (currentCountdown >= 0) {
+          renderStep(currentCountdown);
+        } else {
+          clearInterval(countdownInterval);
+          countdownInterval = null;
+        }
+      }, 950);
+    }
+
+    tpsSlider.addEventListener('input', () => {
+      currentCountdown = 5;
+      updateSimulator(true);
+    });
+    updateSimulator(false);
+
+    // ==========================================
+    // 4. COMMANDS REFERENCE
+    // ==========================================
+    const COMMANDS_DATA = [
+      { cmd: '/optimizer', desc: 'Opens the management GUI (in the console it prints the status).' },
+      { cmd: '/optimizer status', desc: 'Shows average TPS and the current state.' },
+      { cmd: '/optimizer inspect', desc: 'Lists the entities in the chunk you are standing in, with coordinates.' },
+      { cmd: '/optimizer inspect top [n]', desc: 'Lists the busiest chunks in your world with coordinates and the most common entity. Click a line to teleport.' },
+      { cmd: '/optimizer chunks', desc: 'Shows which players are generating the most new chunks.' },
+      { cmd: '/optimizer chunks reset', desc: 'Clears the chunk generation stats.' },
+      { cmd: '/optimizer distance', desc: 'Shows whether distances are reduced.' },
+      { cmd: '/optimizer distance restore', desc: 'Puts everyone’s view and simulation distance back immediately.' },
+      { cmd: '/optimizer whitelist add <entity>', desc: 'Adds an entity type to the protected whitelist (for example, iron_golem).' },
+      { cmd: '/optimizer whitelist remove <entity>', desc: 'Removes an entity type from the protected whitelist.' },
+      { cmd: '/optimizer whitelist list', desc: 'Lists all protected entity types on the whitelist.' },
+      { cmd: '/optimizer reload', desc: 'Re-reads config.yml from disk.' }
+    ];
+
+    function renderCommands(filter = '') {
+      const container = document.getElementById('commands-list');
+      const q = filter.trim().toLowerCase();
+      const filtered = COMMANDS_DATA.filter(item =>
+        item.cmd.toLowerCase().includes(q) || item.desc.toLowerCase().includes(q)
+      );
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="p-4 text-xs text-[#71717a]">No commands match "${filter}".</div>`;
+        return;
+      }
+
+      container.innerHTML = filtered.map(item => `
+        <div class="p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-[#fafafa] transition">
+          <div class="space-y-0.5">
+            <code class="font-mono text-xs sm:text-sm font-semibold text-[#18181b]">${item.cmd}</code>
+            <p class="text-xs text-[#52525b]">${item.desc}</p>
+          </div>
+          <button onclick="copyText('${item.cmd}', 'Copied')" class="self-start sm:self-center shrink-0 px-2.5 py-1 rounded bg-[#fafafa] hover:bg-[#f4f4f5] text-[11px] font-mono text-[#52525b] hover:text-[#18181b] border border-[#e4e4e7] transition">
+            Copy
+          </button>
+        </div>
+      `).join('');
+    }
+
+    document.getElementById('command-search').addEventListener('input', (e) => {
+      renderCommands(e.target.value);
+    });
+    renderCommands();
+
+    // ==========================================
+    // 5. INTERACTIVE MANAGEMENT GUI EXPLORER
+    // ==========================================
+    const DEFAULT_GUI_SLOTS = [
+      { id: 't1', label: 'Tier 1', category: 'TOGGLE', type: 'bool', value: true, desc: 'Toggle automatic Tier 1 hostile mob removal and mild distance reduction.', yaml: (v) => `tier1:\n  enabled: ${v}` },
+      { id: 't2', label: 'Tier 2', category: 'TOGGLE', type: 'bool', value: true, desc: 'Toggle Tier 2 cleanups (hostiles, items > 30s, animals > 20/chunk).', yaml: (v) => `tier2:\n  enabled: ${v}` },
+      { id: 'notif', label: 'Notify', category: 'TOGGLE', type: 'bool', value: true, desc: 'Toggle chat warning countdown and cleanup summary messages.', yaml: (v) => `notification:\n  enabled: ${v}` },
+      { id: 'ab', label: 'Action Bar', category: 'TOGGLE', type: 'bool', value: true, desc: 'Toggle action bar countdown timer prior to cleanup.', yaml: (v) => `notification:\n  action-bar: ${v}` },
+      { id: 'snd', label: 'Sound', category: 'TOGGLE', type: 'bool', value: true, desc: 'Toggle warning sound cue before cleanup runs.', yaml: (v) => `notification:\n  sound: ${v}` },
+      { id: 'dist', label: 'Dyn. Dist', category: 'TOGGLE', type: 'bool', value: true, desc: 'Toggle automatic view and simulation distance reduction.', yaml: (v) => `dynamic-distance:\n  enabled: ${v}` },
+      { id: 'chunk', label: 'Chunks', category: 'TOGGLE', type: 'bool', value: true, desc: 'Toggle new chunk generation tracking per player.', yaml: (v) => `chunk-tracker:\n  enabled: ${v}` },
+      { id: 'norm', label: 'Normal TPS', category: 'VALUE', type: 'float', value: 19.0, step: 0.5, bigStep: 1.0, min: 15.0, max: 20.0, unit: '', desc: 'TPS threshold at or above which nothing happens (default 19.0).', yaml: (v) => `thresholds:\n  normal: ${v.toFixed(1)}` },
+      { id: 'crit', label: 'Crit TPS', category: 'VALUE', type: 'float', value: 16.0, step: 0.5, bigStep: 1.0, min: 10.0, max: 18.5, unit: '', desc: 'TPS threshold below which Tier 2 cleanup runs (default 16.0).', yaml: (v) => `thresholds:\n  critical: ${v.toFixed(1)}` },
+      { id: 'win', label: 'Window', category: 'VALUE', type: 'int', value: 10, step: 1, bigStep: 5, min: 3, max: 60, unit: 's', desc: 'Rolling TPS sample window in seconds (default 10s).', yaml: (v) => `sample-window-seconds: ${v}` },
+      { id: 'cd', label: 'Cooldown', category: 'VALUE', type: 'int', value: 30, step: 5, bigStep: 15, min: 5, max: 300, unit: 's', desc: 'Minimum seconds between consecutive cleanups (default 30s).', yaml: (v) => `cooldown-seconds: ${v}` },
+      { id: 'warn', label: 'Warning', category: 'VALUE', type: 'int', value: 5, step: 1, bigStep: 5, min: 0, max: 30, unit: 's', desc: 'Advance player warning duration before removal (default 5s).', yaml: (v) => `notification:\n  warning-seconds: ${v}` },
+      { id: 'anim', label: 'Animal Cap', category: 'VALUE', type: 'int', value: 20, step: 2, bigStep: 10, min: 4, max: 100, unit: '', desc: 'Maximum animals per chunk before Tier 2 culling (default 20).', yaml: (v) => `tier2:\n  max-animals-per-chunk: ${v}` },
+      { id: 'item', label: 'Item Age', category: 'VALUE', type: 'int', value: 30, step: 5, bigStep: 15, min: 5, max: 300, unit: 's', desc: 'Minimum age in seconds for dropped items cleared in Tier 2 (default 30s).', yaml: (v) => `tier2:\n  item-min-age-seconds: ${v}` },
+      { id: 'd1', label: 'T1 Dist', category: 'VALUE', type: 'int', value: 8, step: 1, bigStep: 2, min: 2, max: 16, unit: '', desc: 'Tier 1 target view distance (default 8; simulation distance 6).', yaml: (v) => `dynamic-distance:\n  tier1-view: ${v}\n  tier1-simulation: ${Math.max(2, v - 2)}` },
+      { id: 'd2', label: 'T2 Dist', category: 'VALUE', type: 'int', value: 5, step: 1, bigStep: 2, min: 2, max: 12, unit: '', desc: 'Tier 2 target view distance (default 5; simulation distance 4).', yaml: (v) => `dynamic-distance:\n  tier2-view: ${v}\n  tier2-simulation: ${Math.max(2, v - 1)}` },
+      { id: 'rest', label: 'Restore', category: 'VALUE', type: 'int', value: 30, step: 5, bigStep: 15, min: 5, max: 180, unit: 's', desc: 'Seconds TPS must remain >= normal threshold before restoring distances (default 30s).', yaml: (v) => `dynamic-distance:\n  restore-seconds: ${v}` },
+      { id: 'rate', label: 'Alert Rate', category: 'VALUE', type: 'int', value: 200, step: 25, bigStep: 50, min: 0, max: 1000, unit: '/m', desc: 'New chunks per minute before admins get alerted (default 200; 0 turns off).', yaml: (v) => `chunk-tracker:\n  alert-rate-per-minute: ${v}` },
+      { id: 'run1', label: 'Run T1', category: 'ACTION', type: 'action', desc: 'Immediately executes Tier 1 cleanup.', yaml: () => `# Executes Tier 1 immediately` },
+      { id: 'run2', label: 'Run T2', category: 'ACTION', type: 'action', desc: 'Immediately executes Tier 2 cleanup.', yaml: () => `# Executes Tier 2 immediately` },
+      { id: 'rel', label: 'Reload', category: 'ACTION', type: 'action', desc: 'Reloads config.yml from disk.', yaml: () => `# Reloads config.yml` },
+      { id: 's_prot', label: 'Protected', category: 'SCREEN', type: 'screen', desc: 'Opens the protected entities screen.', yaml: () => `whitelist:\n  - iron_golem` },
+      { id: 's_busy', label: 'Busiest', category: 'SCREEN', type: 'screen', desc: 'Opens the busiest chunks screen.', yaml: () => `# CLI: /optimizer inspect top [n]` },
+      { id: 's_gen', label: 'Chunk Gen', category: 'SCREEN', type: 'screen', desc: 'Opens the chunk generation tracker screen.', yaml: () => `# CLI: /optimizer chunks` }
+    ];
+
+    let guiSlots = DEFAULT_GUI_SLOTS.map(s => ({ ...s }));
+    let selectedSlotIdx = 0;
+
+    function resetGuiState() {
+      guiSlots = DEFAULT_GUI_SLOTS.map(s => ({ ...s }));
+      renderGuiGrid();
+      selectGuiSlot(selectedSlotIdx);
+      showToast('Reset to config.yml defaults');
+    }
+
+    function formatSlotValue(slot) {
+      if (slot.type === 'bool') return slot.value ? 'Enabled (true)' : 'Disabled (false)';
+      if (slot.type === 'float') return `${slot.value.toFixed(1)}${slot.unit}`;
+      if (slot.type === 'int') return `${slot.value}${slot.unit}`;
+      if (slot.type === 'action') return 'Click to run';
+      return 'Click to open';
+    }
+
+    function interactSlot(idx, direction, isShift = false) {
+      selectedSlotIdx = idx;
+      const slot = guiSlots[idx];
+
+      if (slot.type === 'bool') {
+        slot.value = !slot.value;
+        showToast(`${slot.label}: ${slot.value ? 'Enabled' : 'Disabled'}`);
+      } else if (slot.type === 'int' || slot.type === 'float') {
+        const delta = (isShift ? slot.bigStep : slot.step) * direction;
+        let next = slot.value + delta;
+        next = Math.max(slot.min, Math.min(slot.max, next));
+        slot.value = slot.type === 'float' ? Math.round(next * 10) / 10 : Math.round(next);
+        showToast(`${slot.label}: ${formatSlotValue(slot)}`);
+      } else if (slot.type === 'action') {
+        showToast(`Triggered: ${slot.label}`);
+      } else {
+        showToast(`Opened: ${slot.label} screen`);
+      }
+
+      renderGuiGrid();
+      selectGuiSlot(idx);
+    }
+
+    function selectGuiSlot(idx) {
+      selectedSlotIdx = idx;
+      const slot = guiSlots[idx];
+
+      document.getElementById('gui-slot-category').textContent = slot.category;
+      document.getElementById('gui-slot-title').textContent = slot.label;
+      document.getElementById('gui-slot-value').textContent = formatSlotValue(slot);
+      document.getElementById('gui-slot-desc').textContent = slot.desc;
+      document.getElementById('gui-yaml-preview').textContent = slot.yaml(slot.value);
+
+      const controls = document.getElementById('gui-touch-controls');
+      if (slot.type === 'bool') {
+        controls.innerHTML = `
+          <button onclick="interactSlot(${idx}, 1, false)" class="px-2.5 py-1 rounded bg-[#fafafa] hover:bg-[#f4f4f5] text-xs font-mono text-[#18181b] border border-[#e4e4e7]">
+            Toggle
+          </button>
+        `;
+      } else if (slot.type === 'int' || slot.type === 'float') {
+        controls.innerHTML = `
+          <button onclick="interactSlot(${idx}, -1, true)" class="px-2 py-1 rounded bg-[#fafafa] hover:bg-[#f4f4f5] text-xs font-mono text-[#18181b] border border-[#e4e4e7]">-${slot.bigStep}</button>
+          <button onclick="interactSlot(${idx}, -1, false)" class="px-2 py-1 rounded bg-[#fafafa] hover:bg-[#f4f4f5] text-xs font-mono text-[#18181b] border border-[#e4e4e7]">-${slot.step}</button>
+          <button onclick="interactSlot(${idx}, 1, false)" class="px-2 py-1 rounded bg-[#fafafa] hover:bg-[#f4f4f5] text-xs font-mono text-[#16a34a] border border-[#e4e4e7]">+${slot.step}</button>
+          <button onclick="interactSlot(${idx}, 1, true)" class="px-2 py-1 rounded bg-[#fafafa] hover:bg-[#f4f4f5] text-xs font-mono text-[#16a34a] border border-[#e4e4e7]">+${slot.bigStep}</button>
+        `;
+      } else {
+        controls.innerHTML = `
+          <button onclick="interactSlot(${idx}, 1, false)" class="px-2.5 py-1 rounded bg-[#fafafa] hover:bg-[#f4f4f5] text-xs font-mono text-[#18181b] border border-[#e4e4e7]">
+            Execute
+          </button>
+        `;
+      }
+    }
+
+    function renderGuiGrid() {
+      const grid = document.getElementById('mc-chest-grid');
+      grid.innerHTML = guiSlots.map((slot, idx) => {
+        const isSelected = idx === selectedSlotIdx;
+        let badge = '';
+        if (slot.type === 'bool') {
+          badge = slot.value
+            ? '<span class="text-[10px] font-mono text-[#16a34a] font-semibold">ON</span>'
+            : '<span class="text-[10px] font-mono text-[#71717a]">OFF</span>';
+        } else if (slot.type === 'int' || slot.type === 'float') {
+          badge = `<span class="text-[10px] font-mono font-semibold text-[#18181b]">${slot.type === 'float' ? slot.value.toFixed(1) : slot.value}${slot.unit}</span>`;
+        } else {
+          badge = `<span class="text-[10px] font-mono text-[#71717a]">→</span>`;
+        }
+
+        return `
+          <button
+            type="button"
+            onmouseenter="selectGuiSlot(${idx})"
+            onclick="interactSlot(${idx}, 1, event.shiftKey)"
+            oncontextmenu="event.preventDefault(); interactSlot(${idx}, -1, event.shiftKey);"
+            class="gui-slot ${isSelected ? 'gui-slot-selected' : ''} rounded-lg p-2 flex flex-col items-start justify-between text-left min-h-[54px] cursor-pointer focus:outline-none">
+            <span class="text-[11px] font-medium text-[#18181b] leading-tight truncate w-full">${slot.label}</span>
+            <div class="mt-1">${badge}</div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    renderGuiGrid();
+    selectGuiSlot(0);
+
+    // ==========================================
+    // 6. SIDEBAR DRAWER, SCROLLSPY & SEARCH
+    // ==========================================
+    const sidebar = document.getElementById('sidebar');
+    const backdrop = document.getElementById('mobile-drawer-backdrop');
+    const openDrawerBtn = document.getElementById('mobile-menu-btn');
+    const closeDrawerBtn = document.getElementById('close-drawer-btn');
+
+    function openDrawer() {
+      sidebar.classList.remove('-translate-x-full');
+      backdrop.classList.remove('hidden');
+    }
+
+    function closeDrawer() {
+      sidebar.classList.add('-translate-x-full');
+      backdrop.classList.add('hidden');
+    }
+
+    openDrawerBtn.addEventListener('click', openDrawer);
+    closeDrawerBtn.addEventListener('click', closeDrawer);
+    backdrop.addEventListener('click', closeDrawer);
+
+    document.querySelectorAll('.nav-link').forEach(link => {
+      link.addEventListener('click', () => {
+        if (window.innerWidth < 1024) closeDrawer();
+      });
+    });
+
+    const sections = document.querySelectorAll('main section[id]');
+    const navLinks = document.querySelectorAll('.nav-link');
+
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          const id = entry.target.getAttribute('id');
+          navLinks.forEach(link => {
+            if (link.dataset.nav === id) {
+              link.classList.add('bg-white', 'text-[#18181b]', 'font-semibold', 'border', 'border-[#e4e4e7]');
+              link.classList.remove('text-[#52525b]');
+            } else {
+              link.classList.remove('bg-white', 'text-[#18181b]', 'font-semibold', 'border', 'border-[#e4e4e7]');
+              link.classList.add('text-[#52525b]');
+            }
+          });
+        }
+      });
+    }, { rootMargin: '-20% 0px -65% 0px' });
+
+    sections.forEach(sec => observer.observe(sec));
+
+    const SEARCH_INDEX = [
+      { title: 'Overview & Interactive TPS Simulator', section: '#overview' },
+      { title: 'Response Tiers (Normal, Tier 1, Tier 2)', section: '#tiers' },
+      { title: 'What It Never Touches (Mob AI, Villagers, Bosses)', section: '#protected' },
+      { title: 'Installation (Paper 26.3, Java 25, Maven)', section: '#install' },
+      { title: 'Commands (/optimizer, /opt, inspect, whitelist)', section: '#commands' },
+      { title: 'The Management GUI (/optimizer)', section: '#gui-explorer' },
+      { title: 'Dynamic View & Simulation Distance (8/6, 5/4)', section: '#distance-chunks' },
+      { title: 'Chunk Generation Tracker (48 chunks, 200/min)', section: '#distance-chunks' },
+      { title: 'config.yml & Small Caps Formatting', section: '#config' },
+      { title: 'Chunk-Loading Lag Tips & Troubleshooting', section: '#tips-troubleshooting' }
+    ];
+
+    const globalSearch = document.getElementById('global-search');
+    const clearSearchBtn = document.getElementById('clear-search-btn');
+    const searchDropdown = document.getElementById('search-results-dropdown');
+
+    globalSearch.addEventListener('input', (e) => {
+      const val = e.target.value.trim().toLowerCase();
+      if (!val) {
+        searchDropdown.classList.add('hidden');
+        clearSearchBtn.classList.add('hidden');
+        return;
+      }
+      clearSearchBtn.classList.remove('hidden');
+      const matches = SEARCH_INDEX.filter(item => item.title.toLowerCase().includes(val));
+
+      if (matches.length === 0) {
+        searchDropdown.innerHTML = `<div class="p-2.5 text-xs text-[#71717a]">No matching sections</div>`;
+      } else {
+        searchDropdown.innerHTML = matches.map(m => `
+          <a href="${m.section}" onclick="document.getElementById('search-results-dropdown').classList.add('hidden'); if(window.innerWidth<1024) closeDrawer();" class="block px-3 py-2 text-xs text-[#18181b] hover:bg-[#fafafa] transition">
+            ${m.title}
+          </a>
+        `).join('');
+      }
+      searchDropdown.classList.remove('hidden');
+    });
+
+    clearSearchBtn.addEventListener('click', () => {
+      globalSearch.value = '';
+      searchDropdown.classList.add('hidden');
+      clearSearchBtn.classList.add('hidden');
+    });
+  </script>
+</body>
+</html>
